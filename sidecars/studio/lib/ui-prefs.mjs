@@ -5,7 +5,10 @@ import { join, resolve } from 'node:path';
 
 import { makeHttpError } from './security.mjs';
 
-export const DEFAULT_UI_PREFS = Object.freeze({ skin: 'default', prismVariant: 'auto', motion: 'full', chromeCollapsed: false, treeCollapsed: false, mdFontSize: 14 });
+export const DEFAULT_UI_PREFS = Object.freeze({
+  skin: 'default', prismVariant: 'auto', motion: 'full', chromeCollapsed: false,
+  treeCollapsed: false, mdFontSize: 14, fileIconStyle: 'material',
+});
 export const VALID_UI_SKINS = new Set(['default', 'prism']);
 export const VALID_PRISM_VARIANTS = new Set([
   'auto',
@@ -15,6 +18,7 @@ export const VALID_PRISM_VARIANTS = new Set([
   'warm-alabaster',
 ]);
 export const VALID_UI_MOTIONS = new Set(['full', 'reduced']);
+export const VALID_FILE_ICON_STYLES = new Set(['material', 'classic']);
 
 const validators = {
   skin: value => VALID_UI_SKINS.has(value),
@@ -23,6 +27,7 @@ const validators = {
   chromeCollapsed: value => typeof value === 'boolean',
   treeCollapsed: value => typeof value === 'boolean',
   mdFontSize: value => Number.isInteger(value) && value >= 12 && value <= 24,
+  fileIconStyle: value => VALID_FILE_ICON_STYLES.has(value),
 };
 export const ALLOWED_UI_PREF_KEYS = new Set(Object.keys(validators));
 

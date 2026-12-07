@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { UiPrefsStore } from '../lib/ui-prefs.mjs';
 
 export async function testUiPrefs({ base, token, store, prefsPath, prefsDataDir }) {
@@ -20,12 +23,12 @@ export async function testUiPrefs({ base, token, store, prefsPath, prefsDataDir 
       body,
     });
   const postUiPrefs = (patch, auth = true) => postUiPrefsJson(JSON.stringify(patch), auth);
-  const defaultPrefs = { skin: 'default', prismVariant: 'auto', motion: 'full', chromeCollapsed: false, treeCollapsed: false, mdFontSize: 14 };
+  const defaultPrefs = { skin: 'default', prismVariant: 'auto', motion: 'full', chromeCollapsed: false, treeCollapsed: false, mdFontSize: 14, fileIconStyle: 'material' };
   assert.deepEqual(await getUiPrefs(), { success: true, prefs: defaultPrefs });
   assert.equal(store.getFilePath(), prefsPath, 'UI preferences stay inside the test root');
   assert.equal(existsSync(prefsPath), false, 'reading defaults does not create a file');
 
-  const customPrefs = { skin: 'prism', prismVariant: 'warm-charcoal', motion: 'reduced', chromeCollapsed: true, treeCollapsed: true, mdFontSize: 24 };
+  const customPrefs = { skin: 'prism', prismVariant: 'warm-charcoal', motion: 'reduced', chromeCollapsed: true, treeCollapsed: true, mdFontSize: 24, fileIconStyle: 'classic' };
   const prefsUnauth = await postUiPrefs(customPrefs, false);
   assert.equal(prefsUnauth.status, 401, 'POST UI preferences requires a token');
   assert.equal(existsSync(prefsPath), false, 'unauthorized POST does not create a file');
@@ -60,6 +63,7 @@ export async function testUiPrefs({ base, token, store, prefsPath, prefsDataDir 
     [{ skin: 'neon' }, 'Invalid skin value'],
     [{ prismVariant: 'bad' }, 'Invalid prismVariant value'],
     [{ skin: 'default', motion: 'turbo' }, 'Invalid motion value'],
+    ...['default', 'Classic', true, null, {}].map(fileIconStyle => [{ fileIconStyle }, 'Invalid fileIconStyle value']),
     [{ foo: 'bar' }, 'Unsupported UI preference key: foo'],
     [null, 'Invalid UI preferences payload: expected a JSON object'],
     [[], 'Invalid UI preferences payload: expected a JSON object'],
@@ -77,7 +81,7 @@ export async function testUiPrefs({ base, token, store, prefsPath, prefsDataDir 
   assert.equal(readFileSync(prefsPath, 'utf8'), persistedPrefs);
   assert.deepEqual(await getUiPrefs(), { success: true, prefs: finalPrefs });
 
-  writeFileSync(prefsPath, JSON.stringify({ skin: 'prism', prismVariant: 'bad', chromeCollapsed: 'false', treeCollapsed: 'true', mdFontSize: 21, foo: 'bar' }), 'utf8');
+  writeFileSync(prefsPath, JSON.stringify({ skin: 'prism', prismVariant: 'bad', chromeCollapsed: 'false', treeCollapsed: 'true', mdFontSize: 21, fileIconStyle: 'colorful', foo: 'bar' }), 'utf8');
   assert.deepEqual(await getUiPrefs(), {
     success: true,
     prefs: { ...defaultPrefs, skin: 'prism', mdFontSize: 21 },
@@ -88,4 +92,34 @@ export async function testUiPrefs({ base, token, store, prefsPath, prefsDataDir 
   assert.deepEqual(await getUiPrefs(), { success: true, prefs: { ...defaultPrefs, motion: 'reduced' } });
   writeFileSync(prefsPath, '{not-json', 'utf8');
   assert.deepEqual(await getUiPrefs(), { success: true, prefs: defaultPrefs });
+}
+
+const isMain =
+  process.argv[1] && resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+
+if (isMain) {
+  const token = 'ws-test-token';
+  process.env.ANTIGRAVITY_LS_ADDRESS = '127.0.0.1:59999';
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'test-csrf';
+  process.env.ANTIGRAVITY_SIDECAR_WEB_PORT = '0';
+  process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN = token;
+
+  const { createStudioServer, loadSdk } = await import('../server.mjs');
+  const { SidecarApp, Response } = await loadSdk();
+  const fixture = mkdtempSync(join(tmpdir(), 'ws-ui-prefs-test-'));
+  const prefsDataDir = join(fixture, 'prefs');
+  const studio = createStudioServer({
+    SidecarApp, Response, appDataDir: fixture, dataDir: prefsDataDir, cacheDir: join(fixture, 'cache'),
+  });
+  try {
+    const httpServer = await studio.app.run();
+    const base = `http://127.0.0.1:${httpServer.address().port}`;
+    await testUiPrefs({
+      base, token, store: studio.uiPrefs, prefsPath: join(prefsDataDir, 'ui-prefs.json'), prefsDataDir,
+    });
+    console.log('[test-ui-prefs] ALL PASSED');
+  } finally {
+    await studio.close();
+    rmSync(fixture, { recursive: true, force: true });
+  }
 }
