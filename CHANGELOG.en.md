@@ -4,6 +4,14 @@
 
 All notable changes to Sidecar Studio (`antigravity-sidecar-studio`) are documented here. Prebuilt offline archives and SHA-256 checksums for each release are available on [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases).
 
+## [v1.6.3](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.3) (2026-12-12)
+
+- **Sandboxed offline HTML preview and source toggle (Issue #9)**:
+  - **Multi-mode preview & editing**: Opening `.html` / `.htm` files defaults to rendered preview; writable workspace files offer **Preview / Edit / Split (live debounced preview) / Source**, while read-only and truncated files offer **Preview / Source**, preserving save, auto-save, `Ctrl+S`, copy all, and source selection anchors; **Wrap Lines** appears only in Source mode and truncated previews keep the warning and iframe inside a single constrained flex pane.
+  - **Strict offline sandbox & single-open script opt-in**: Tightened parent CSP to `frame-src blob:` and rendered HTML inside revoked `blob:` iframes to block both same-origin (Studio localhost) and cross-origin navigation; defaults to `sandbox=""` (scripts disabled) with a **single-open** toolbar toggle to opt into `sandbox="allow-scripts"` for trusted local HTML (never granting `allow-same-origin`, `allow-top-navigation`, `allow-popups`, or `allow-forms`, automatically resetting to disabled on file switch or reopen).
+  - **DOM-serialized security preamble & on-demand notice banner**: Parses and serializes HTML through `DOMParser` before emitting the `blob:` document, prepending strict offline CSP, `x-dns-prefetch-control: off`, and (when scripts are enabled) non-configurable hardening for `RTCPeerConnection` / `RTCDataChannel` / `sendBeacon` while stripping `<base>`, `meta refresh`, and network hints and preserving root `lang`/`dir`/`class` attributes even after XML declarations; displays a dismissible notice bar only when executable scripts, event handlers, or blocked external/relative/SVG/CSS `image-set()`/`file:` resources are detected (staying hidden for pure static HTML and inert JSON/template script blocks).
+  - **Full ecosystem integration & regression tests**: Added `.html` / `.htm` to document classification (Docs/Media filter), explicit external read-only preview grants (`/api/file/allow-preview`, leaving `/api/file/raw` plain-text downgrade and `ACTIVE_DOC_EXTS` headers untouched), workspace search, transcript references, Diff Review, `sidecar.json`, `rules/AGENTS.md`, and bilingual i18n; added `html-preview.js`, `test-html-preview.mjs` (12 unit tests), and repeatable Edge loopback security verification `test-html-preview-edge.mjs`.
+
 ## [v1.6.2](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.2) (2026-12-07)
 
 - **Material Symbols Rounded icon library modernization (Issue #8)**:

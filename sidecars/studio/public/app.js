@@ -847,7 +847,7 @@
     const wrap = $('welcomeRecentDocs');
     if (!wrap || state.activeFile) return;
     const docs = rootItems.filter(
-      (i) => !i.isDir && ['docx', 'xlsx', 'pptx', 'pdf', 'markdown'].includes(i.category)
+      (i) => !i.isDir && ['docx', 'xlsx', 'pptx', 'pdf', 'markdown', 'html'].includes(i.category)
     );
     wrap.innerHTML = '';
     for (const doc of docs.slice(0, 6)) {
