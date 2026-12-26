@@ -314,3 +314,69 @@ test('Tab strip reveals active tab after deferred 0->visible resize and after la
     }
   );
 });
+
+test('Tab strip scrolls horizontally on vertical mouse wheel without interfering with trackpad, zoom, or non-overflow strips', async () => {
+  const persisted = Array.from({ length: 6 }, (_, i) => ({
+    path: `/workspace-a/wheel-${i + 1}.md`,
+    name: `wheel-${i + 1}.md`,
+    relPath: `wheel-${i + 1}.md`,
+    ext: '.md',
+    category: 'markdown',
+    isDoc: true,
+  }));
+  let strip;
+
+  const dispatchWheel = (window, el, init) => {
+    const ev = new window.Event('wheel', { bubbles: true, cancelable: true });
+    Object.defineProperties(ev, {
+      deltaX: { value: init.deltaX ?? 0 },
+      deltaY: { value: init.deltaY ?? 0 },
+      deltaMode: { value: init.deltaMode ?? 0 },
+      ctrlKey: { value: Boolean(init.ctrlKey) },
+    });
+    el.dispatchEvent(ev);
+    return ev;
+  };
+
+  await withStudioHarness(
+    {
+      persistedTabsByWorkspace: {
+        '/workspace-a': { tabs: persisted, activePath: persisted[0].path, found: true },
+      },
+      beforeApp: (window) => {
+        strip = installOverflowTabStripGeometry(window, { initialViewportWidth: 240, pillWidth: 100, gap: 6 });
+      },
+    },
+    async ({ window, flush }) => {
+      await flush(30);
+      assert.equal(strip.listEl.scrollLeft, 0);
+
+      // Vertical wheel in pixel mode scrolls horizontally and prevents default.
+      const evPixel = dispatchWheel(window, strip.listEl, { deltaY: 120, deltaMode: 0 });
+      assert.equal(evPixel.defaultPrevented, true);
+      assert.equal(strip.listEl.scrollLeft, 120);
+
+      // Vertical wheel in line mode scales by line height.
+      const evLine = dispatchWheel(window, strip.listEl, { deltaY: 3, deltaMode: 1 });
+      assert.equal(evLine.defaultPrevented, true);
+      assert.equal(strip.listEl.scrollLeft, 192);
+
+      // Native horizontal trackpad gesture must not be hijacked.
+      const evTrackpad = dispatchWheel(window, strip.listEl, { deltaX: 50, deltaY: 10, deltaMode: 0 });
+      assert.equal(evTrackpad.defaultPrevented, false);
+      assert.equal(strip.listEl.scrollLeft, 192);
+
+      // Ctrl+wheel zoom gesture must not be intercepted.
+      const evZoom = dispatchWheel(window, strip.listEl, { deltaY: -100, ctrlKey: true });
+      assert.equal(evZoom.defaultPrevented, false);
+      assert.equal(strip.listEl.scrollLeft, 192);
+
+      // Non-overflowing strip must not intercept wheel events.
+      strip.setViewportWidth(1000);
+      strip.listEl.scrollLeft = 0;
+      const evNoOverflow = dispatchWheel(window, strip.listEl, { deltaY: 100 });
+      assert.equal(evNoOverflow.defaultPrevented, false);
+      assert.equal(strip.listEl.scrollLeft, 0);
+    }
+  );
+});

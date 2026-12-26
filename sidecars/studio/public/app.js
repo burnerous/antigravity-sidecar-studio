@@ -3065,7 +3065,24 @@
     followActiveTab = false;
   };
   const producedListEl = $('producedList');
-  producedListEl?.addEventListener('wheel', stopFollowingActiveTab, { passive: true });
+  const onTabStripWheel = (e) => {
+    followActiveTab = false;
+    if (!producedListEl || e.ctrlKey) return;
+    if (producedListEl.scrollWidth <= producedListEl.clientWidth) return;
+    const dx = Number(e.deltaX) || 0;
+    const dy = Number(e.deltaY) || 0;
+    if (dy === 0 || Math.abs(dx) > Math.abs(dy)) return;
+    let delta = dy;
+    if (e.deltaMode === 1) {
+      delta *= 24;
+    } else if (e.deltaMode === 2) {
+      delta *= producedListEl.clientWidth || 240;
+    }
+    if (!delta) return;
+    producedListEl.scrollLeft += delta;
+    e.preventDefault();
+  };
+  producedListEl?.addEventListener('wheel', onTabStripWheel, { passive: false });
   producedListEl?.addEventListener('pointerdown', stopFollowingActiveTab, { passive: true });
   const tabStripResizeObserver =
     typeof global.ResizeObserver === 'function' && producedListEl
@@ -4428,7 +4445,7 @@
         global.cancelAnimationFrame?.(revealTabRafId);
         revealTabRafId = 0;
       }
-      producedListEl?.removeEventListener('wheel', stopFollowingActiveTab);
+      producedListEl?.removeEventListener('wheel', onTabStripWheel);
       producedListEl?.removeEventListener('pointerdown', stopFollowingActiveTab);
       tabStripResizeObserver?.disconnect?.();
       stopVendorRecoveryWatcher();
