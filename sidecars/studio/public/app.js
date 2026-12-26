@@ -1477,7 +1477,8 @@
     syncChromeCollapseUi();
     setFileBase(file);
     global.WSDiffReview?.reset?.();
-    if (persist && (!preserveState || !hadTab || prevActiveKey !== targetKey)) {
+    const tabSelectionChanged = !preserveState || !hadTab || prevActiveKey !== targetKey;
+    if (persist && tabSelectionChanged) {
       scheduleSaveWorkspaceTabs();
     }
 
@@ -1506,10 +1507,7 @@
     for (const row of document.querySelectorAll('.ws-tree-row')) {
       row.classList.toggle('is-active', Boolean(activeTreeKey) && pathKey(row.dataset.path) === activeTreeKey);
     }
-    renderProducedStrip();
-    // 切换文件后自动把当前激活标签滚动到可视区，避免标签过多时看不到当前项
-    const activePill = $('producedList')?.querySelector('.ws-doc-pill.is-active');
-    activePill?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    renderProducedStrip({ revealActive: tabSelectionChanged });
 
     if (!file.mtimeMs || !file.version || !file.accessScope || file.awaitingExternalAuth) {
       const requestedRoots = state.roots;
@@ -3026,7 +3024,64 @@
     }
   });
 
-  function renderProducedStrip() {
+  let followActiveTab = false;
+  let revealTabRafId = 0;
+
+  function scrollActiveTabIntoViewNow() {
+    const listEl = $('producedList');
+    const activePill = listEl?.querySelector('.ws-doc-pill.is-active');
+    if (!listEl || !activePill) {
+      followActiveTab = false;
+      return;
+    }
+    if (listEl.clientWidth > 0 && listEl.scrollWidth > listEl.clientWidth) {
+      const listRect = listEl.getBoundingClientRect();
+      const pillRect = activePill.getBoundingClientRect();
+      if (pillRect.width > 0 && listRect.width > 0) {
+        if (pillRect.left < listRect.left) {
+          listEl.scrollLeft -= Math.ceil(listRect.left - pillRect.left);
+        } else if (pillRect.right > listRect.right) {
+          listEl.scrollLeft += Math.ceil(pillRect.right - listRect.right);
+        }
+        return;
+      }
+    }
+    activePill.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function revealActiveTab() {
+    followActiveTab = true;
+    scrollActiveTabIntoViewNow();
+    if (typeof global.requestAnimationFrame === 'function') {
+      if (revealTabRafId) global.cancelAnimationFrame?.(revealTabRafId);
+      revealTabRafId = global.requestAnimationFrame(() => {
+        revealTabRafId = 0;
+        if (followActiveTab) scrollActiveTabIntoViewNow();
+      });
+    }
+  }
+
+  const stopFollowingActiveTab = () => {
+    followActiveTab = false;
+  };
+  const producedListEl = $('producedList');
+  producedListEl?.addEventListener('wheel', stopFollowingActiveTab, { passive: true });
+  producedListEl?.addEventListener('pointerdown', stopFollowingActiveTab, { passive: true });
+  const tabStripResizeObserver =
+    typeof global.ResizeObserver === 'function' && producedListEl
+      ? new global.ResizeObserver(() => {
+          if (followActiveTab && producedListEl.clientWidth > 0) {
+            scrollActiveTabIntoViewNow();
+          }
+        })
+      : null;
+  if (tabStripResizeObserver) tabStripResizeObserver.observe(producedListEl);
+  document.fonts?.ready?.then(() => {
+    if (followActiveTab) scrollActiveTabIntoViewNow();
+  }).catch(() => {});
+
+  function renderProducedStrip(opts) {
+    const revealActive = Boolean(opts?.revealActive);
     const listEl = $('producedList');
     const docs = getVisibleTabDocs();
     const hasTabs = docs.length > 0;
@@ -3064,6 +3119,7 @@
 
     listEl.innerHTML = '';
     if (!docs.length) {
+      followActiveTab = false;
       const empty = document.createElement('span');
       empty.className = 'ws-produced-empty';
       empty.textContent = t('tabs.empty');
@@ -3131,6 +3187,10 @@
 
       tab.append(ic, lbl, closeBtn);
       listEl.appendChild(tab);
+    }
+
+    if (revealActive) {
+      revealActiveTab();
     }
   }
 
@@ -4364,6 +4424,13 @@
       global.removeEventListener('popstate', onPopState);
       for (const id of state.pollTimers) clearInterval(id);
       state.pollTimers = [];
+      if (revealTabRafId) {
+        global.cancelAnimationFrame?.(revealTabRafId);
+        revealTabRafId = 0;
+      }
+      producedListEl?.removeEventListener('wheel', stopFollowingActiveTab);
+      producedListEl?.removeEventListener('pointerdown', stopFollowingActiveTab);
+      tabStripResizeObserver?.disconnect?.();
       stopVendorRecoveryWatcher();
       stopUpdatePolling();
       resetUpdateDirtyConfirm();

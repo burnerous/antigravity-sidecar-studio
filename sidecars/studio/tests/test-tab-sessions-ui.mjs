@@ -155,3 +155,162 @@ test('Workspace switch loads target workspace tabs cleanly and protects unsaved 
     }
   );
 });
+
+function installOverflowTabStripGeometry(window, { initialViewportWidth = 240, pillWidth = 100, gap = 6 } = {}) {
+  const listEl = window.document.getElementById('producedList');
+  let viewportWidth = initialViewportWidth;
+  let scrollLeft = 0;
+  const resizeCallbacks = [];
+
+  window.ResizeObserver = class {
+    constructor(cb) {
+      this._cb = cb;
+    }
+    observe(target) {
+      if (target === listEl) resizeCallbacks.push(this._cb);
+    }
+    disconnect() {
+      const idx = resizeCallbacks.indexOf(this._cb);
+      if (idx >= 0) resizeCallbacks.splice(idx, 1);
+    }
+  };
+
+  const getPills = () => Array.from(listEl.querySelectorAll('.ws-doc-pill'));
+  const totalWidth = () => {
+    const n = getPills().length;
+    return n > 0 ? n * pillWidth + (n - 1) * gap : 0;
+  };
+  const clampScroll = (val) => Math.max(0, Math.min(Math.max(0, totalWidth() - viewportWidth), Number(val) || 0));
+
+  Object.defineProperties(listEl, {
+    clientWidth: { get: () => viewportWidth, configurable: true },
+    scrollWidth: { get: () => Math.max(viewportWidth, totalWidth()), configurable: true },
+    scrollLeft: {
+      get: () => scrollLeft,
+      set: (val) => {
+        scrollLeft = clampScroll(val);
+      },
+      configurable: true,
+    },
+  });
+  listEl.getBoundingClientRect = () => ({ left: 0, right: viewportWidth, top: 0, bottom: 30, width: viewportWidth, height: 30 });
+
+  const origAppend = listEl.appendChild.bind(listEl);
+  listEl.appendChild = (node) => {
+    const res = origAppend(node);
+    if (node?.classList?.contains('ws-doc-pill')) {
+      Object.defineProperty(node, 'offsetWidth', { get: () => (viewportWidth > 0 ? pillWidth : 0), configurable: true });
+      node.getBoundingClientRect = () => {
+        const idx = getPills().indexOf(node);
+        const left = idx * (pillWidth + gap) - scrollLeft;
+        const w = viewportWidth > 0 ? pillWidth : 0;
+        return { left, right: left + w, top: 0, bottom: 26, width: w, height: 26 };
+      };
+    }
+    return res;
+  };
+
+  return {
+    listEl,
+    setViewportWidth(nextWidth) {
+      viewportWidth = nextWidth;
+      for (const cb of [...resizeCallbacks]) cb();
+    },
+  };
+}
+
+test('Tab strip scrolls completely to newly opened deep-link tab, re-aligns if strip shrinks after load, and respects manual scroll', async () => {
+  const persisted = Array.from({ length: 6 }, (_, i) => ({
+    path: `/workspace-a/doc-${i + 1}.md`,
+    name: `doc-${i + 1}.md`,
+    relPath: `doc-${i + 1}.md`,
+    ext: '.md',
+    category: 'markdown',
+    isDoc: true,
+  }));
+  let strip;
+
+  await withStudioHarness(
+    {
+      deepLink: '/workspace-a/doc-7.md',
+      persistedTabsByWorkspace: {
+        '/workspace-a': { tabs: persisted, activePath: persisted[0].path, found: true },
+      },
+      beforeApp: (window) => {
+        strip = installOverflowTabStripGeometry(window, { initialViewportWidth: 240, pillWidth: 100.4, gap: 6 });
+      },
+    },
+    async ({ window, get, bridge, flush }) => {
+      await flush(30);
+      const activePill = () => get('producedList').querySelector('.ws-doc-pill.is-active');
+      assert.ok(activePill());
+      assert.equal(bridge.getState().activeFile.path, '/workspace-a/doc-7.md');
+
+      const assertActiveFullyVisible = (msg) => {
+        const listRect = strip.listEl.getBoundingClientRect();
+        const pillRect = activePill().getBoundingClientRect();
+        assert.ok(pillRect.left >= listRect.left - 0.01 && pillRect.right <= listRect.right + 0.01, msg);
+      };
+
+      assert.ok(strip.listEl.scrollLeft > 0, 'overflowing tab strip should scroll right to reveal new deep-link tab');
+      assertActiveFullyVisible('active deep-link tab must be fully visible including right edge');
+
+      // If trailing actions widen shortly after open (shrinking #producedList by 16px), active tab must re-align instead of clipping.
+      strip.setViewportWidth(224);
+      assertActiveFullyVisible('shrinking tab strip after open must re-align active tab completely');
+
+      // Once user manually scrolls the strip, subsequent resizes must not hijack scrollLeft.
+      strip.listEl.dispatchEvent(new window.Event('wheel'));
+      strip.listEl.scrollLeft = 0;
+      strip.setViewportWidth(210);
+      assert.equal(strip.listEl.scrollLeft, 0, 'manual user scroll must stop auto-follow on resize');
+
+      // Explicitly re-opening the active tab must scroll it back into view.
+      await bridge.openFile({ path: '/workspace-a/doc-7.md', name: 'doc-7.md', relPath: 'doc-7.md', ext: '.md', category: 'markdown' });
+      await flush(30);
+      assertActiveFullyVisible('re-activating off-screen tab must scroll it back into view');
+    }
+  );
+});
+
+test('Tab strip reveals active tab after deferred 0->visible resize and after late workspace tab hydration merge', async () => {
+  const persisted = Array.from({ length: 6 }, (_, i) => ({
+    path: `/workspace-a/file-${i + 1}.md`,
+    name: `file-${i + 1}.md`,
+    relPath: `file-${i + 1}.md`,
+    ext: '.md',
+    category: 'markdown',
+    isDoc: true,
+  }));
+  let strip;
+
+  await withStudioHarness(
+    {
+      deferFirstTabsGet: true,
+      persistedTabsByWorkspace: {
+        '/workspace-a': { tabs: persisted, activePath: persisted[0].path, found: true },
+      },
+      beforeApp: (window) => {
+        strip = installOverflowTabStripGeometry(window, { initialViewportWidth: 0, pillWidth: 100, gap: 6 });
+      },
+    },
+    async ({ get, bridge, releaseFirstTabsGet, flush }) => {
+      // Open a file while strip width is still 0 and persisted tabs have not resolved yet.
+      await bridge.openFile({ path: '/workspace-a/file-7.md', name: 'file-7.md', relPath: 'file-7.md', ext: '.md', category: 'markdown' });
+      await flush(20);
+      assert.equal(strip.listEl.scrollLeft, 0);
+
+      // Persisted tabs arrive and prepend 6 tabs in front of file-7.md; then pane layout becomes visible.
+      releaseFirstTabsGet();
+      await flush(40);
+      strip.setViewportWidth(240);
+      await flush(20);
+
+      const listRect = strip.listEl.getBoundingClientRect();
+      const pillRect = get('producedList').querySelector('.ws-doc-pill.is-active').getBoundingClientRect();
+      assert.equal(bridge.getState().activeFile.path, '/workspace-a/file-7.md');
+      assert.ok(strip.listEl.scrollLeft > 0, 'deferred resize + hydration merge must scroll to active tab');
+      assert.ok(pillRect.left >= listRect.left && pillRect.right <= listRect.right);
+    }
+  );
+});

@@ -141,7 +141,7 @@
           state.openTabs = nextTabs;
           state.tabsHydratedWorkspaceKey = wsKey;
           state.tabsDirtyBeforeHydration = false;
-          renderProducedStrip();
+          renderProducedStrip({ revealActive: true });
           showToast(t('tabs.workspaceSwitchedDirty'), 3400);
           return;
         }
@@ -169,7 +169,7 @@
 
       state.tabsHydratedWorkspaceKey = wsKey;
       state.tabsDirtyBeforeHydration = false;
-      renderProducedStrip();
+      renderProducedStrip({ revealActive: Boolean(state.activeFile) });
 
       const shouldOpenRestoredActive =
         !skipAutoOpenActive &&
