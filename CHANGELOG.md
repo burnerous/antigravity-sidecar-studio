@@ -4,6 +4,18 @@
 
 本文件记录 Sidecar Studio（`antigravity-sidecar-studio`）所有正式版本的主要变更。各版本离线整合包与 SHA-256 校验信息请前往对应的 [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases) 页面获取。
 
+## [v1.6.8](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.8) (2026-12-28)
+
+- **切换文件/标签页时保留各文件的完整浏览状态（Issue #15）**：
+  - **前端内存 LRU 视图状态缓存**：新增 `view-state-cache.js`（上限 100 项，支持 Windows / UNC 正反斜杠路径统一归一化、POSIX 大小写区分与嵌套快照深拷贝），在切换文件或关闭标签时自动保存并恢复各预览器的 `getState()`；关闭标签后保留缓存以便误关重开接续，切换工作区时立即清空缓存并绑定原控制器防误写回；加载中、报错页或待外部授权页不会覆盖已有有效缓存。
+  - **健康态同文件点击跳过重载与并发防护**：重复点击当前已激活且处于正常预览态的标签/文件时直接跳过销毁重载（避免闪烁与无谓脏确认），显式刷新与外部变更监听仍保留当前状态重载；为脏确认弹窗增加序列号与控制器引用校验，防止异步确认重叠竞态。
+  - **全格式一次性恢复修复与状态补齐**：修复 PDF / DOCX / XLSX 在缩放、切表、加载更多行或切视图时被旧 `prevState.scrollTop` 拉回的问题；补齐 XLSX 横向 `scrollLeft` 及带搜索词时的滚动坐标保留、PDF 单页幻灯片模式滚动位置、PPTX 后台转换/挂载期间 `pdfState` 同步与切页陈旧 `scrollTop` 清除、Markdown/代码编辑与分栏模式滚动位置、图片视口滚动位置，以及视频加载前/解码失败保护与锚点跳转优先。
+- **溢出标签栏自动定位与鼠标滚轮横向滚动（PR #16，感谢 [@Llj158](https://github.com/Llj158)）**：
+  - **完整定位激活标签**：`openFilePreview()` 与 `hydrateWorkspaceTabs()` 统一按 `revealActive` 触发定位，使用 `getBoundingClientRect()` + `Math.ceil` 精确调整 `#producedList.scrollLeft`（结合 `requestAnimationFrame`、`ResizeObserver` 与 `document.fonts.ready` 在初始挂载、延迟布局与容器变窄时自动补滚，确保右侧 `×` 不被截断）；用户手动滚轮或点击滚动后立即停止自动跟随，后台自动刷新（`preserveState: true`）不再抢夺滚动位置。
+  - **桌面鼠标滚轮横向滚动**：为溢出的标签栏添加 `wheel` 转换（支持像素/行/页模式），不劫持触控板原生横向滑动、`Ctrl+滚轮` 缩放或未溢出标签栏，并在 `pagehide` 中对称清理监听器、rAF 与 Observer。
+- **测试覆盖扩展**：
+  - 新增 `test-view-state-cache.mjs`、`test-viewer-state-restore.mjs` 与 3 组标签栏溢出/滚轮回归测试；全量覆盖扩展至 107 项单测/集成测试、14 项仓库守卫与 45 项属性测试（11,337 组用例）。
+
 ## [v1.6.7](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.7) (2026-12-18)
 
 - **非 UTF-8 写入防护与换行/BOM 无损往返**：

@@ -4,6 +4,18 @@
 
 All notable changes to Sidecar Studio (`antigravity-sidecar-studio`) are documented here. Prebuilt offline archives and SHA-256 checksums for each release are available on [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases).
 
+## [v1.6.8](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.8) (2026-12-28)
+
+- **Preserve per-file preview state across tab and file switches (Issue #15)**:
+  - **In-memory LRU view-state cache**: Added `view-state-cache.js` (100-entry LRU with Windows/UNC backslash & forward-slash normalization, POSIX case sensitivity, and deep snapshot cloning). Automatically saves and restores each previewer's `getState()` across switches and closed-tab reopens, clears the cache immediately on workspace changes with controller-bound capture suppression, and prevents loading, errored, or external-auth previews from overwriting valid cached state.
+  - **Healthy same-file click no-op & concurrency guard**: Clicking an already-active healthy file skips reload and spurious dirty prompts while keeping explicit refreshes and watch reloads on `preserveState: true`; guarded `confirmDiscardIfDirty()` against concurrent preview transitions.
+  - **One-shot restore fixes & viewer state gaps**: Made `prevState.scrollTop` (and XLSX `scrollLeft`) one-shot in PDF/DOCX/XLSX so zoom, sheet switches, and filters no longer snap back; preserved XLSX scroll offsets alongside active search queries; added PDF single-slide `slideStageEl.scrollTop`, PPTX `pdfState` retention across background conversion/mounting with stale-scroll clearing on slide changes, Markdown/code editor & split-preview scroll offsets, image viewport scroll offsets, and video pending-seek/error protection with `jumpToAnchor` precedence.
+- **Overflowing tab strip auto-reveal & mouse-wheel horizontal scrolling (PR #16, thanks [@Llj158](https://github.com/Llj158))**:
+  - **Exact active-tab reveal**: Unified `openFilePreview()` and `hydrateWorkspaceTabs()` around `renderProducedStrip({ revealActive })`, adjusting `#producedList.scrollLeft` via `getBoundingClientRect()` + `Math.ceil` with `requestAnimationFrame`, `ResizeObserver`, and `document.fonts.ready` follow-up so trailing close buttons are never clipped; stops auto-following on manual scroll/pointer interaction and leaves scroll position untouched on background `preserveState: true` reloads.
+  - **Horizontal mouse-wheel scrolling**: Added `wheel` translation (pixel, line, and page modes) for overflowing tab strips without intercepting trackpad horizontal swipes, `Ctrl+wheel` zoom, or non-overflowing strips, with symmetric `pagehide` cleanup.
+- **Expanded test coverage**:
+  - Added `test-view-state-cache.mjs`, `test-viewer-state-restore.mjs`, and 3 overflowing tab strip / wheel regression tests, bringing coverage to 107 unit/integration tests, 14 repo guards, and 45 property tests (11,337 cases).
+
 ## [v1.6.7](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.7) (2026-12-18)
 
 - **Non-UTF-8 write protection & lossless EOL/BOM round-trip**:
