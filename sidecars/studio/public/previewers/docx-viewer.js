@@ -277,6 +277,8 @@
     let showToc = prevState?.showToc !== false;
     let editMode = Boolean(prevState?.editMode);
     let autoSave = prevState?.autoSave !== false;
+    let pendingScrollTop = Number.isFinite(prevState?.scrollTop) && prevState.scrollTop > 0 ? prevState.scrollTop : 0;
+    let pendingPdfState = prevState?.pdfState || null;
     let dirty = false;
     let saving = false;
     let editSeq = 0;
@@ -754,8 +756,9 @@
         });
       }
       applyNativeZoom();
-      if (prevState?.scrollTop) {
-        stageEl.scrollTop = prevState.scrollTop;
+      if (pendingScrollTop > 0) {
+        stageEl.scrollTop = pendingScrollTop;
+        pendingScrollTop = 0;
       }
     }
 
@@ -823,8 +826,9 @@
 
       wrap.appendChild(paper);
       stageEl.appendChild(wrap);
-      if (prevState?.scrollTop) {
-        stageEl.scrollTop = prevState.scrollTop;
+      if (pendingScrollTop > 0) {
+        stageEl.scrollTop = pendingScrollTop;
+        pendingScrollTop = 0;
       }
     }
 
@@ -859,11 +863,12 @@
           stageEl,
           toolbarEl,
           mode: 'document',
-          prevState: prevState?.pdfState,
+          prevState: pendingPdfState,
           extraToolbarRight: extraRight,
           registerCleanup,
           isStale: isPdfStale,
         });
+        pendingPdfState = null;
         if (isPdfStale()) {
           nextCtrl?.destroy?.();
           return;

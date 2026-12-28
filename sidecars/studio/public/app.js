@@ -107,6 +107,8 @@
     observedDiskVersion: '', observedDiskMtimeMs: null, observedDiskSig: '',
     activeController: null,
     activeCleanup: null,
+    activePreviewError: false,
+    skipCaptureController: null,
     previewOpenSeq: 0,
     previewStatSeq: null,
     statPollInFlight: false,
@@ -1324,7 +1326,7 @@
 
   function pathKey(p) {
     const raw = String(p || '');
-    const isWin = /^[a-zA-Z]:[\\/]|^\\\\/.test(raw) || raw.includes('\\');
+    const isWin = /^[a-zA-Z]:[\\/]|^[\\/]{2}/.test(raw) || raw.includes('\\');
     const norm = raw.replace(/\\/g, '/');
     return isWin ? norm.toLowerCase() : norm;
   }
@@ -1418,22 +1420,69 @@
     state.loadedBaseSig = state.observedDiskSig = file.version || (file.mtimeMs == null ? '' : `${Math.floor(file.mtimeMs)}:${file.size || 0}`);
   }
 
+  const viewStateCache = global.WSModules?.createViewStateCache?.({
+    maxEntries: 100,
+    normalizeKey: pathKey,
+  }) || { get: () => null, set() {}, delete() {}, clear() {}, has: () => false, size: () => 0 };
+
+  function captureActiveViewState() {
+    const activePath = state.activeFile?.path;
+    if (!activePath || state.activeFile?.awaitingExternalAuth || state.activePreviewError) return null;
+    if (state.skipCaptureController && state.activeController === state.skipCaptureController) return null;
+    if (state.activeController?.isError?.()) return null;
+    if (typeof state.activeController?.getState !== 'function') return null;
+    try {
+      const snapshot = state.activeController.getState();
+      if (snapshot && typeof snapshot === 'object') {
+        viewStateCache.set(activePath, snapshot);
+        return snapshot;
+      }
+    } catch {}
+    return null;
+  }
+
   async function openFilePreview(
     file,
-    { preserveState = false, skipDirtyCheck = false, persist = true } = {}
+    {
+      preserveState = false,
+      skipDirtyCheck = false,
+      persist = true,
+      forceReload = false,
+    } = {}
   ) {
     if (!file?.path) return;
 
+    const targetKey = pathKey(file.path);
+    const prevActiveKey = pathKey(state.activeFile?.path);
+    if (
+      !preserveState &&
+      !forceReload &&
+      targetKey &&
+      targetKey === prevActiveKey &&
+      state.activeFile &&
+      !state.activeFile.awaitingExternalAuth &&
+      !state.activePreviewError &&
+      state.activeController &&
+      !state.activeController.isError?.()
+    ) {
+      fileMenu.close();
+      const activePill = $('producedList')?.querySelector('.ws-doc-pill.is-active');
+      activePill?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      return;
+    }
+
     if (!skipDirtyCheck && state.activeController?.isDirty?.()) {
+      const seqBeforeConfirm = state.previewOpenSeq;
+      const ctrlBeforeConfirm = state.activeController;
       const ok = await confirmDiscardIfDirty();
       if (!ok) return;
+      if (seqBeforeConfirm !== state.previewOpenSeq || ctrlBeforeConfirm !== state.activeController) return;
     }
 
     const openSeq = ++state.previewOpenSeq;
     file = { ...file };
+    const currentActiveKey = pathKey(state.activeFile?.path);
 
-    const targetKey = pathKey(file.path);
-    const prevActiveKey = pathKey(state.activeFile?.path);
     const hadTab = state.openTabs.some((t) => pathKey(t.path) === targetKey);
     upsertOpenTab(file);
     if (targetKey) {
@@ -1441,11 +1490,15 @@
       state.seenProducedVersions.set(targetKey, Math.max(prevSeen, Math.floor(file.mtimeMs || 0)));
     }
 
+    const capturedActive = captureActiveViewState();
     const prevState =
-      preserveState && state.activeFile && pathKey(state.activeFile.path) === pathKey(file.path) && state.activeController?.getState
-        ? state.activeController.getState()
-        : null;
+      targetKey && targetKey === currentActiveKey
+        ? capturedActive || viewStateCache.get(file.path)
+        : viewStateCache.get(file.path);
 
+    if (state.activeController === state.skipCaptureController) {
+      state.skipCaptureController = null;
+    }
     if (state.activeController?.destroy) {
       try {
         state.activeController.destroy();
@@ -1472,12 +1525,13 @@
     };
     state.activeCleanup = runCleanups;
 
+    state.activePreviewError = false;
     state.activeFile = file;
     fileMenu.close();
     syncChromeCollapseUi();
     setFileBase(file);
     global.WSDiffReview?.reset?.();
-    if (persist && (!preserveState || !hadTab || prevActiveKey !== targetKey)) {
+    if (persist && (!preserveState || !hadTab || currentActiveKey !== targetKey)) {
       scheduleSaveWorkspaceTabs();
     }
 
@@ -1532,6 +1586,9 @@
         }
         if (requestedRoots !== state.roots) {
           runCleanups();
+          if (computeWorkspaceKey(requestedRoots) !== computeWorkspaceKey(state.roots)) {
+            return;
+          }
           return openFilePreview(file, { skipDirtyCheck: true });
         }
         if (!statResp.ok) throw statResult;
@@ -1777,6 +1834,7 @@
   }
 
   function renderPreviewErrorCard(stage, err, file) {
+    state.activePreviewError = true;
     const msg = String(err?.message || err || t('common.unknownError'));
     const missingForCat = getMissingVendorsForCategory(file?.category);
     const missingAny = getMissingFrontendVendors();
@@ -2671,6 +2729,10 @@
 
   function closePreviewToEmpty({ persist = true } = {}) {
     ++state.previewOpenSeq;
+    captureActiveViewState();
+    if (state.activeController === state.skipCaptureController) {
+      state.skipCaptureController = null;
+    }
     if (state.activeController?.destroy) {
       try {
         state.activeController.destroy();
@@ -2683,6 +2745,7 @@
       } catch {}
       state.activeCleanup = null;
     }
+    state.activePreviewError = false;
     state.activeFile = null;
     syncChromeCollapseUi();
     setFileBase();
@@ -3436,6 +3499,13 @@
       const nextWsKey = computeWorkspaceKey(roots);
       const workspaceChanged = prevWsKey !== nextWsKey;
       state.roots = roots;
+      if (hadPreviousRoots && workspaceChanged) {
+        viewStateCache.clear();
+        state.skipCaptureController = state.activeController || null;
+        if (!state.activeController) {
+          ++state.previewOpenSeq;
+        }
+      }
       if (rootsChanged) {
         state.watchRevs.clear();
         state.watchDegraded.clear();

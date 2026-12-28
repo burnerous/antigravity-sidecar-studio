@@ -96,7 +96,7 @@ async function withStudio({ width = 520, stored = {}, deepLink = false, media = 
     };
     const iconScripts = Array.from(document.head.querySelectorAll('script[src^="/icons"]'),
       (script) => script.getAttribute('src').slice(1));
-    for (const name of ['i18n.js', 'shared.js', ...iconScripts, 'compact-chrome.js', 'tab-sessions-ui.js']) {
+    for (const name of ['i18n.js', 'shared.js', ...iconScripts, 'compact-chrome.js', 'view-state-cache.js', 'tab-sessions-ui.js']) {
       evaluate(readPublic(name), name);
     }
     const iconBootstrap = Array.from(document.body.querySelectorAll('script:not([src])'))

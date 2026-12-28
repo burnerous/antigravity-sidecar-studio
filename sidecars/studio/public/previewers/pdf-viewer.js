@@ -129,6 +129,7 @@
     let showOutline = Boolean(prevState?.showOutline);
     const showFilmstrip = prevState?.showFilmstrip !== false;
     let slideContinuous = Boolean(prevState?.slideContinuous);
+    let pendingScrollTop = Number.isFinite(prevState?.scrollTop) && prevState.scrollTop > 0 ? prevState.scrollTop : 0;
 
     const resp = await apiFetch(url, { method: 'GET' });
     if (checkDead()) {
@@ -498,8 +499,9 @@
 
       for (const box of pageBoxes) observer.observe(box);
 
-      if (prevState?.scrollTop > 0) {
-        scrollEl.scrollTop = prevState.scrollTop;
+      if (pendingScrollTop > 0) {
+        scrollEl.scrollTop = pendingScrollTop;
+        pendingScrollTop = 0;
       } else if (currentPage > 1 && pageBoxes[currentPage - 1]) {
         pageBoxes[currentPage - 1].scrollIntoView({ block: 'start' });
       }
@@ -594,6 +596,10 @@
 
       await renderCurrentSlide();
       if (checkDead() || stageEpoch !== viewEpoch) return;
+      if (pendingScrollTop > 0 && slideStageEl) {
+        slideStageEl.scrollTop = pendingScrollTop;
+        pendingScrollTop = 0;
+      }
 
       if (showFilmstrip) {
         (async () => {
@@ -760,14 +766,17 @@
       },
       jumpToAnchor({ page }) { if (Number.isInteger(page)) goToPage(page); },
       getAnchorInfo: () => ({ kind: 'pdf', page: currentPage }),
-      getState: () => ({
-        zoomMode,
-        customScale,
-        page: currentPage,
-        scrollTop: scrollEl?.scrollTop || 0,
-        showOutline,
-        slideContinuous,
-      }),
+      getState: () => {
+        const activeScroller = mode === 'slide' && !slideContinuous ? slideStageEl : scrollEl;
+        return {
+          zoomMode,
+          customScale,
+          page: currentPage,
+          scrollTop: activeScroller?.scrollTop || 0,
+          showOutline,
+          slideContinuous,
+        };
+      },
       destroy,
     };
   }

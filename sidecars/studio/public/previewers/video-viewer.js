@@ -133,16 +133,23 @@
       video.addEventListener(event, syncControls, { signal });
     }
     video.addEventListener('durationchange', updateMetadata, { signal });
+    let metadataReady = false;
+    let hasError = false;
+    let pendingSeekTime = Number.isFinite(prevState?.currentTime) && prevState.currentTime > 0 ? prevState.currentTime : null;
     video.addEventListener('loadedmetadata', () => {
       if (!live()) return;
-      if (Number.isFinite(prevState?.currentTime) && Number.isFinite(video.duration)) {
-        video.currentTime = Math.min(video.duration, Math.max(0, prevState.currentTime));
+      metadataReady = true;
+      if (pendingSeekTime != null && Number.isFinite(video.duration)) {
+        video.currentTime = Math.min(video.duration, Math.max(0, pendingSeekTime));
+        pendingSeekTime = null;
       }
       updateMetadata();
     }, { once: true, signal });
 
     video.addEventListener('error', () => {
       if (!live()) return;
+      hasError = true;
+      pendingSeekTime = null;
       video.hidden = true;
       playButton.disabled = true;
       speedSelect.disabled = true;
@@ -212,17 +219,25 @@
     return {
       jumpToAnchor({ timeSec }) {
         if (!Number.isFinite(timeSec)) return;
-        const seek = () => { video.currentTime = Math.max(0, Math.min(video.duration || Infinity, timeSec)); };
-        if (video.readyState) seek();
-        else video.addEventListener('loadedmetadata', seek, { once: true });
+        const targetTime = Math.max(0, timeSec);
+        if (video.readyState || metadataReady) {
+          pendingSeekTime = null;
+          video.currentTime = Math.min(video.duration || Infinity, targetTime);
+        } else {
+          pendingSeekTime = targetTime;
+        }
       },
+      isError: () => hasError,
       getAnchorInfo: () => ({ kind: 'video', timeSec: video.currentTime }),
-      getState: () => ({
-        currentTime: video.currentTime || 0,
-        playbackRate: video.playbackRate || 1,
-        muted: video.muted,
-        loop: video.loop,
-      }),
+      getState: () => {
+        if (hasError) return null;
+        return {
+          currentTime: !metadataReady && pendingSeekTime != null ? pendingSeekTime : (video.currentTime || 0),
+          playbackRate: video.playbackRate || 1,
+          muted: video.muted,
+          loop: video.loop,
+        };
+      },
       destroy,
     };
   }

@@ -1348,8 +1348,16 @@
     toolbarEl.classList.remove('is-hidden');
     onStatusBadge?.(t('image.editBadge'));
     dragRegion.hidden = true;
+    let pendingScrollLeft = Number.isFinite(prevState?.scrollLeft) && prevState.scrollLeft > 0 ? prevState.scrollLeft : 0;
+    let pendingScrollTop = Number.isFinite(prevState?.scrollTop) && prevState.scrollTop > 0 ? prevState.scrollTop : 0;
     redraw();
     fitViewport();
+    if (pendingScrollLeft > 0 || pendingScrollTop > 0) {
+      if (pendingScrollLeft > 0) viewport.scrollLeft = pendingScrollLeft;
+      if (pendingScrollTop > 0) viewport.scrollTop = pendingScrollTop;
+      pendingScrollLeft = 0;
+      pendingScrollTop = 0;
+    }
     if (global.ResizeObserver) {
       resizeObserver = new ResizeObserver(fitViewport);
       resizeObserver.observe(viewport);
@@ -1358,7 +1366,7 @@
       global.addEventListener('resize', fitViewport, { signal });
     }
     return {
-      getState: () => ({ zoom, zoomScale, checker }), isDirty, destroy,
+      getState: () => ({ zoom, zoomScale, checker, scrollLeft: viewport.scrollLeft, scrollTop: viewport.scrollTop }), isDirty, destroy,
       getAnchorInfo() {
         const pin = editor?.pin || current().pins.at(-1);
         if (pin) return { kind: 'image', pinIndex: pin.id, x: pin.x, y: pin.y };

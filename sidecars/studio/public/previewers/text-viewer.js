@@ -1355,6 +1355,14 @@
     syncToolbarActiveState();
     renderActiveView(false);
     if (prevState?.scrollTop) stageEl.scrollTop = prevState.scrollTop;
+    if (prevState?.editorScrollTop > 0) {
+      const ed = stageEl.querySelector('.ws-text-editor');
+      if (ed) ed.scrollTop = prevState.editorScrollTop;
+    }
+    if (prevState?.splitPreviewScrollTop > 0) {
+      const panes = stageEl.querySelectorAll('.ws-editor-pane');
+      if (panes[1]) panes[1].scrollTop = prevState.splitPreviewScrollTop;
+    }
 
     return {
       isDirty: () => dirty,
@@ -1394,6 +1402,8 @@
         softWrap,
         autoSave,
         scrollTop: stageEl.scrollTop,
+        editorScrollTop: stageEl.querySelector('.ws-text-editor')?.scrollTop || 0,
+        splitPreviewScrollTop: stageEl.querySelectorAll('.ws-editor-pane')[1]?.scrollTop || 0,
       }),
       destroy: textDestroy,
     };

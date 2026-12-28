@@ -499,6 +499,12 @@
     let editMode = Boolean(prevState?.editMode);
     let annotateMode = Boolean(prevState?.annotateMode) && !editMode;
     let autoSave = prevState?.autoSave !== false;
+    let pendingPdfState = prevState?.pdfState || null;
+    const syncPendingPdfPage = () => {
+      if (pendingPdfState && pendingPdfState.page != null && pendingPdfState.page !== slideIndex + 1) {
+        pendingPdfState = { ...pendingPdfState, page: slideIndex + 1, scrollTop: 0 };
+      }
+    };
     let dirty = false;
     let saving = false;
     let editSeq = 0;
@@ -1189,6 +1195,7 @@
       modeSeq += 1;
       clearOoxmlListeners();
       if (pdfCtrl) {
+        pendingPdfState = pdfCtrl.getState?.() || pendingPdfState;
         pdfCtrl.destroy();
         pdfCtrl = null;
       }
@@ -1292,6 +1299,7 @@
         btn.append(mini, lbl);
         btn.addEventListener('click', () => {
           slideIndex = i;
+          syncPendingPdfPage();
           drawCurrentSlide();
         });
         filmstrip.appendChild(btn);
@@ -1300,12 +1308,14 @@
       prevBtn.addEventListener('click', () => {
         if (slideIndex > 0) {
           slideIndex--;
+          syncPendingPdfPage();
           drawCurrentSlide();
         }
       });
       nextBtn.addEventListener('click', () => {
         if (slideIndex < totalSlides - 1) {
           slideIndex++;
+          syncPendingPdfPage();
           drawCurrentSlide();
         }
       });
@@ -1322,12 +1332,14 @@
           e.preventDefault();
           if (slideIndex > 0) {
             slideIndex--;
+            syncPendingPdfPage();
             drawCurrentSlide();
           }
         } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
           e.preventDefault();
           if (slideIndex < totalSlides - 1) {
             slideIndex++;
+            syncPendingPdfPage();
             drawCurrentSlide();
           }
         }
@@ -1363,6 +1375,7 @@
       refreshCurrentThumbFn = null;
       clearOoxmlListeners();
       if (pdfCtrl) {
+        pendingPdfState = pdfCtrl.getState?.() || pendingPdfState;
         pdfCtrl.destroy();
         pdfCtrl = null;
       }
@@ -1370,12 +1383,23 @@
       const engineLabel = pdfResult.engine === 'cache' ? t('viewer.pdfCache') : pdfResult.engine;
       onStatusBadge?.(t('pptx.pdfBadge', { engine: engineLabel }));
 
+      const pdfPrevState = pendingPdfState
+        ? {
+            ...pendingPdfState,
+            page: slideIndex + 1,
+            scrollTop:
+              pendingPdfState.page != null && pendingPdfState.page !== slideIndex + 1
+                ? 0
+                : pendingPdfState.scrollTop || 0,
+          }
+        : { page: slideIndex + 1 };
+      const mountedSlideIndex = slideIndex;
       const nextCtrl = await mountPdfUrl({
         url: pdfResult.pdfUrl,
         stageEl,
         toolbarEl,
         mode: 'slide',
-        prevState: { page: slideIndex + 1 },
+        prevState: pdfPrevState,
         onSlideChange: (idx) => {
           slideIndex = idx;
           if (showNotes) updateNotesDrawer();
@@ -1396,6 +1420,10 @@
         return;
       }
       pdfCtrl = nextCtrl;
+      pendingPdfState = null;
+      if (slideIndex !== mountedSlideIndex) {
+        pdfCtrl.goToPage?.(slideIndex + 1);
+      }
       if (showNotes) updateNotesDrawer();
     }
 
@@ -1451,7 +1479,13 @@
             box?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
           }
         } else {
-          stageEl.querySelector(`.ws-slide-thumb[data-idx="${index}"]`)?.click();
+          const thumb = stageEl.querySelector(`.ws-slide-thumb[data-idx="${index}"]`);
+          if (thumb) {
+            thumb.click();
+          } else {
+            slideIndex = index;
+            syncPendingPdfPage();
+          }
         }
         if (annotationId) {
           regionCtrl?.highlightAnnotation(annotationId, index);
@@ -1465,6 +1499,7 @@
         editMode,
         annotateMode,
         autoSave,
+        pdfState: pdfCtrl?.getState?.() || pendingPdfState || null,
       }),
       destroy,
     };

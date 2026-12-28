@@ -248,6 +248,8 @@
     let filterQuery = prevState?.filterQuery || '';
     let freezeCol1 = Boolean(prevState?.freezeCol1);
     let rowLimit = prevState?.rowLimit || 500;
+    let pendingScrollTop = Number.isFinite(prevState?.scrollTop) && prevState.scrollTop > 0 ? prevState.scrollTop : 0;
+    let pendingScrollLeft = Number.isFinite(prevState?.scrollLeft) && prevState.scrollLeft > 0 ? prevState.scrollLeft : 0;
     let selectedRange = null;
     let matchCells = [];
     let matchCursor = -1;
@@ -858,16 +860,20 @@
         scrollEl.appendChild(moreDiv);
       }
 
+      const hasPendingScroll = pendingScrollTop > 0 || pendingScrollLeft > 0;
       if (sQuery) {
         matchLabel.textContent = matchCells.length ? `0/${matchCells.length}` : t('xlsx.noMatches');
-        if (matchCells.length > 0) focusMatch(0);
+        if (matchCells.length > 0 && !hasPendingScroll) focusMatch(0);
       } else {
         matchLabel.textContent = t('xlsx.rowCount', { count: visibleRows.length });
       }
 
       applySelectionStyles(table);
-      if (prevState?.scrollTop && !sQuery) {
-        scrollEl.scrollTop = prevState.scrollTop;
+      if (hasPendingScroll) {
+        if (pendingScrollTop > 0) scrollEl.scrollTop = pendingScrollTop;
+        if (pendingScrollLeft > 0) scrollEl.scrollLeft = pendingScrollLeft;
+        pendingScrollTop = 0;
+        pendingScrollLeft = 0;
       }
     }
 
@@ -1110,6 +1116,7 @@
         autoSave,
         rowLimit,
         scrollTop: scrollEl.scrollTop,
+        scrollLeft: scrollEl.scrollLeft,
       }),
       destroy,
     };

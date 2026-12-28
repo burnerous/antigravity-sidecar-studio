@@ -135,7 +135,7 @@ export async function withStudioHarness(options, verify) {
     const iconScripts = Array.from(document.head.querySelectorAll('script[src^="/icons"]'), (s) =>
       s.getAttribute('src').slice(1)
     );
-    for (const name of ['i18n.js', 'shared.js', ...iconScripts, 'compact-chrome.js', 'tab-sessions-ui.js']) {
+    for (const name of ['i18n.js', 'shared.js', ...iconScripts, 'compact-chrome.js', 'view-state-cache.js', 'tab-sessions-ui.js']) {
       evaluate(readPublic(name), name);
     }
     options.beforeApp?.(window);

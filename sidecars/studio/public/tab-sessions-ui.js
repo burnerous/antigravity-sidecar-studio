@@ -180,7 +180,11 @@
         const activeKey = pathKey(restoredActivePath);
         const targetTab = state.openTabs.find((tab) => pathKey(tab.path) === activeKey);
         if (targetTab) {
-          await openFilePreview(targetTab, { skipDirtyCheck: true, persist: false });
+          await openFilePreview(targetTab, {
+            skipDirtyCheck: true,
+            persist: false,
+            forceReload: hadPreviousRoots,
+          });
         } else if (hadPreviousRoots && state.activeFile) {
           closePreviewToEmpty({ persist: false });
         }
